@@ -17,6 +17,7 @@ function HomeScreen() {
       data-testid="home-screen"
       className="custom-scrollbar-always h-full overflow-y-auto rounded-xl bg-transparent px-4 md:px-0 lg:px-10.5"
     >
+      {/* OmicsBase: no Feedback button; it posts to OpenHands' survey service. */}
       <div className="md:px-4 lg:px-0">
         <LlmNotConfiguredBanner />
       </div>
