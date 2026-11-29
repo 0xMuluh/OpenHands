@@ -1,10 +1,14 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { screen, render } from "@testing-library/react";
 
+const mocks = vi.hoisted(() => ({
+  conversationId: "test-conversation-id" as string | null,
+}));
+
 // Mock modules before importing the component
 vi.mock("#/hooks/use-conversation-id", () => ({
-  useOptionalConversationId: () => ({ conversationId: "test-conversation-id" }),
-  useConversationId: () => ({ conversationId: "test-conversation-id" }),
+  useOptionalConversationId: () => ({ conversationId: mocks.conversationId }),
+  useConversationId: () => ({ conversationId: mocks.conversationId }),
 }));
 
 vi.mock("react-i18next", async () => {
@@ -25,6 +29,7 @@ import { useBrowserStore } from "#/stores/browser-store";
 
 describe("Browser", () => {
   beforeEach(() => {
+    mocks.conversationId = "test-conversation-id";
     useBrowserStore.getState().reset();
   });
 
@@ -33,7 +38,20 @@ describe("Browser", () => {
     vi.clearAllMocks();
   });
 
+  it("shows the conversation's OmicsBase report when no page is loaded", () => {
+    useBrowserStore.setState({ url: "", screenshotSrc: "" });
+
+    render(<BrowserPanel />);
+
+    expect(screen.getByTitle("OmicsBase Pipeline & Report")).toHaveAttribute(
+      "src",
+      "/api/omicsbase/report/test-conversation-id",
+    );
+    expect(screen.queryByText("BROWSER$NO_PAGE_LOADED")).not.toBeInTheDocument();
+  });
+
   it("renders a message if no screenshotSrc is provided", () => {
+    mocks.conversationId = null;
     useBrowserStore.setState({
       url: "https://example.com",
       screenshotSrc: "",
@@ -49,6 +67,7 @@ describe("Browser", () => {
   });
 
   it("keeps the chrome bar height and disables open-in-new-tab when empty", () => {
+    mocks.conversationId = null;
     useBrowserStore.setState({
       url: "",
       screenshotSrc: "",
