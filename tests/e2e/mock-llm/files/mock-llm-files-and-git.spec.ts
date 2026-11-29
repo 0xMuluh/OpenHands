@@ -7,7 +7,7 @@
  * Coverage (issue #511):
  *   - Files tab diff view can be enabled when a workspace is attached
  *   - Conversation overview shows workspace / git identity (composer rail removed)
- *   - Browser tab renders empty state when no page has been browsed
+ *   - Browser tab renders the OmicsBase report when no page has been browsed
  *   - Files tab defaults to file-tree view when NO workspace is attached
  */
 
@@ -287,9 +287,9 @@ test.describe("files tab, conversation overview git, and browser tab", () => {
     });
   });
 
-  // ── Step 5: Verify Browser tab shows empty state ───────────────────
+  // ── Step 5: Verify Browser tab shows the OmicsBase report ──────────
 
-  test("step 5: browser tab shows empty state", async ({ page }) => {
+  test("step 5: browser tab shows the OmicsBase report", async ({ page }) => {
     test.skip(!attachedConversationId, "step 2 must complete first");
     test.setTimeout(60_000);
 
@@ -315,12 +315,13 @@ test.describe("files tab, conversation overview git, and browser tab", () => {
       await browserTab.click();
     });
 
-    await test.step("verify empty browser message", async () => {
-      // The EmptyBrowserMessage renders the "No page loaded yet" message.
-      // We assert on the text rather than a test-id since the component
-      // uses the shared ConversationTabEmptyState without its own id.
+    await test.step("verify report frame", async () => {
+      // OmicsBase: with no page browsed, the Browser tab of a conversation
+      // shows the conversation's report instead of the empty state.
       await expect(
-        page.getByText("No page loaded yet", { exact: false }),
+        page.locator(
+          `iframe[src="/api/omicsbase/report/${attachedConversationId}"]`,
+        ),
       ).toBeVisible({ timeout: 10_000 });
     });
   });
