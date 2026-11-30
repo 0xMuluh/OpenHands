@@ -53,6 +53,7 @@ import { useProjectsEnabled } from "#/hooks/query/use-projects";
 import { useProjectView } from "#/hooks/query/use-conversation-project";
 import { NEW_PROJECT_PATH, PROJECTS_PATH } from "#/utils/project-paths";
 import { useNavigation } from "#/context/navigation-context";
+import { isEmbedded } from "#/integrations/omicsbase/policy";
 
 const ICON_SIZE = 18;
 const SIDEBAR_LOGO_WIDTH = 34;
@@ -453,14 +454,17 @@ export function SidebarRailBody({
         <>
           {/* Keep the card's space while the backend menu covers it, so the
               list above doesn't jump when the menu opens on hover. */}
-          <div
-            className={cn(
-              "mb-2 shrink-0 pr-2.5",
-              backendMenuOpen && "invisible",
-            )}
-          >
-            <SidebarOnboardingChecklist collapsed={collapsed} />
-          </div>
+          {/* OmicsBase: no OpenHands getting-started checklist inside Reports. */}
+          {!isEmbedded() && (
+            <div
+              className={cn(
+                "mb-2 shrink-0 pr-2.5",
+                backendMenuOpen && "invisible",
+              )}
+            >
+              <SidebarOnboardingChecklist collapsed={collapsed} />
+            </div>
+          )}
           <div
             className={cn(
               "flex flex-col items-stretch max-w-none box-border shrink-0 gap-2",
