@@ -49,6 +49,7 @@ import { markAutomationSetupHandoff } from "#/api/automation-setup-handoff-store
 import { PluginPickerModal } from "#/components/features/plugins/plugin-picker-modal";
 import { PluginPickerTrigger } from "#/components/features/plugins/plugin-picker-trigger";
 import { RecommendedAutomationsLauncher } from "#/components/features/automations/recommended-automations-launcher";
+import { isEmbedded } from "#/integrations/omicsbase/policy";
 import { useHomeRecommendedAutomationsDismissed } from "./use-home-recommended-automations-dismissed";
 import { writeHomeRecommendedAutomationsDismissed } from "./home-recommended-automations-storage";
 import { PinnedAutomationsDashboard } from "./featured-automations/pinned-automations-dashboard";
@@ -598,7 +599,8 @@ export function HomeChatLauncher() {
           )}
         >
           {/* @spec HL-002 — Only Home's rail is dismissible; dismissal unmounts it, inset included */}
-          {!isRecommendedAutomationsDismissed && (
+          {/* OmicsBase: no recommended OpenHands automations inside Reports. */}
+          {!isRecommendedAutomationsDismissed && !isEmbedded() && (
             <RecommendedAutomationsLauncher
               variant="rail"
               dismissible
