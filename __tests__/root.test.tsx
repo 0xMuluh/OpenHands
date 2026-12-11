@@ -859,6 +859,26 @@ describe("App root agent-server availability guard", () => {
     expect(screen.queryByTestId("onboarding-modal")).not.toBeInTheDocument();
   });
 
+  it("skips first-run onboarding inside an embedded report view", async () => {
+    vi.stubEnv("VITE_AUTH_REQUIRED", "true");
+    vi.stubEnv("VITE_SESSION_API_KEY", "");
+    delete (window as unknown as Record<string, unknown>)
+      .__AGENT_CANVAS_SESSION_API_KEY__;
+    window.localStorage.clear();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...ORIGINAL_LOCATION, search: "?embedded=true" },
+    });
+    __resetActiveStoreForTests();
+
+    await renderApp(["/"]);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("api-key-entry-screen")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("onboarding-modal")).not.toBeInTheDocument();
+  });
+
   it("opens a ready DO session without the local API-key form when the backend carries a marsSessionId", async () => {
     // A DigitalOcean MARS session is an ordinary `kind: "local"` backend with
     // an intentionally empty guest key (the session's own agent-server key is

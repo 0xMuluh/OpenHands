@@ -61,6 +61,7 @@ import {
   COLOR_THEME_BOOTSTRAP_SCRIPT,
   readPersistedColorTheme,
 } from "#/themes/color-themes";
+import { isEmbedded } from "#/integrations/omicsbase/policy";
 
 /** Applies the persisted palette before paint; useEffect lands a frame late. */
 function ColorThemeApplier() {
@@ -402,11 +403,15 @@ export default function App() {
   // active backend really is the locked Cloud host, so the stale-flag bypass
   // concerns above don't apply here.)
   const shouldCheckMainAppAuth = shouldUseMainAppCookieAuth();
-  const showFirstRunOnboarding = isLockedToCloud
-    ? !shouldCheckMainAppAuth &&
-      (!isActiveLockedCloudBackend ||
-        (lockedCloudAuthMode !== "cookie" && !onboardingCompleted))
-    : !onboardingCompleted;
+  // OmicsBase: the welcome window cannot show inside a report, so an
+  // embedded view counts as onboarded.
+  const showFirstRunOnboarding =
+    !isEmbedded() &&
+    (isLockedToCloud
+      ? !shouldCheckMainAppAuth &&
+        (!isActiveLockedCloudBackend ||
+          (lockedCloudAuthMode !== "cookie" && !onboardingCompleted))
+      : !onboardingCompleted);
   const mainAppAuth = useQuery({
     queryKey: QUERY_KEYS.MAIN_APP_COOKIE_AUTH,
     queryFn: authenticateWithMainAppCookie,
