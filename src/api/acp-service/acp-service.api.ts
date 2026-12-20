@@ -77,8 +77,11 @@ const ACP_AUTH_PROBES: Record<string, AcpAuthProbe> = {
     command: "claude auth status --json",
     classify: classifyClaude,
   },
+  // Without the ``codex`` CLI (only the ``codex-acp`` wrapper installed), the
+  // saved ChatGPT login in ``auth.json`` is what ``codex-acp`` reads.
   codex: {
-    command: "codex login status",
+    command:
+      'if command -v codex >/dev/null 2>&1; then codex login status; elif [ -f "${CODEX_HOME:-$HOME/.codex}/auth.json" ]; then echo "Logged in (saved login)"; fi',
     classify: classifyCodex,
   },
   "gemini-cli": {

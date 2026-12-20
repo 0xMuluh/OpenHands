@@ -3,6 +3,7 @@ import { BrandButton } from "#/components/features/settings/brand-button";
 import { AcpConflictWarnings } from "#/components/features/settings/acp-conflict-warnings";
 import { AcpAuthStatusBanner } from "#/components/features/settings/acp-auth-status-banner";
 import { AcpSecretField } from "#/components/features/settings/acp-secret-field";
+import { AcpSubscriptionSignIn } from "#/components/features/settings/acp-subscription-sign-in";
 import { I18nKey } from "#/i18n/declaration";
 import { useAcpAuthStatus } from "#/hooks/query/use-acp-auth-status";
 import { useAcpCredentialForm } from "#/hooks/use-acp-credential-form";
@@ -175,6 +176,15 @@ export function SetupAcpSecretsStep({
         providerName={providerName}
         testIdPrefix="onboarding-acp-auth"
       />
+
+      {isActive && (
+        <AcpSubscriptionSignIn
+          providerKey={providerKey}
+          providerName={providerName}
+          authStatus={authStatus}
+          testIdPrefix="onboarding-acp-auth"
+        />
+      )}
 
       <div className="flex flex-col gap-5">
         {fields.map((field) => (
