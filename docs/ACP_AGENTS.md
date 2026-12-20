@@ -149,6 +149,25 @@ First-time users get a four-step onboarding modal. To onboard an ACP agent:
 > skippable. Leave a field blank to reuse a key already set on the backend, or to
 > authenticate the agent through a subscription / OAuth login instead.
 
+### Signing in from Canvas
+
+On a local backend, the credentials step and Settings → Agent offer **Sign in
+with ChatGPT** for Codex and **Sign in with Google** for Gemini CLI, for an
+agent-server host where you can't open a terminal (for example one running in a
+remote job). Canvas runs the provider's own sign-in on that host in a tmux
+session (`tmux -L acp-login`), so tmux must be installed there:
+
+- **Codex** — `codex login --device-auth` (the `@openai/codex` CLI) shows a link
+  and a one-time code; once you approve it, the login lands in
+  `~/.codex/auth.json`, which `codex-acp` reads.
+- **Gemini CLI** — the Gemini CLI the agent launches, with `NO_BROWSER=true`,
+  shows a Google link; you paste the code Google shows back into Canvas. It runs
+  with `GEMINI_CLI_HOME` set to a scratch folder, so `~/.gemini` changes only
+  when the sign-in succeeds: then `oauth_creds.json` is copied in and Google
+  sign-in becomes the selected auth type.
+
+The sign-in keeps running if you reload the page; Settings picks it up again.
+
 ### How credentials reach the agent
 
 Each credential you enter is saved as a **global secret** whose name is exactly

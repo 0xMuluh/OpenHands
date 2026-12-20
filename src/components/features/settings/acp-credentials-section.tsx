@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { AcpConflictWarnings } from "#/components/features/settings/acp-conflict-warnings";
 import { AcpAuthStatusBanner } from "#/components/features/settings/acp-auth-status-banner";
 import { AcpSecretField } from "#/components/features/settings/acp-secret-field";
+import { AcpSubscriptionSignIn } from "#/components/features/settings/acp-subscription-sign-in";
 import { Typography } from "#/ui/typography";
 import { I18nKey } from "#/i18n/declaration";
 import { useAcpAuthStatus } from "#/hooks/query/use-acp-auth-status";
@@ -59,6 +60,13 @@ export function AcpCredentialsSection({
         isChecking={isChecking}
         credentialsConfigured={credentialsConfigured}
         providerName={providerName}
+        testIdPrefix="settings-acp-auth"
+      />
+
+      <AcpSubscriptionSignIn
+        providerKey={providerKey}
+        providerName={providerName}
+        authStatus={loginRejected ? "unauthenticated" : authStatus}
         testIdPrefix="settings-acp-auth"
       />
 

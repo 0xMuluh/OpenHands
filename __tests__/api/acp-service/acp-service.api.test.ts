@@ -109,6 +109,26 @@ describe("AcpService.getAuthStatus", () => {
       );
       await expect(AcpService.getAuthStatus("codex")).resolves.toBe("unknown");
     });
+
+    it("reads a saved auth.json when only codex-acp is installed", async () => {
+      executeCommand.mockResolvedValue(bashOutput({}));
+      await AcpService.getAuthStatus("codex");
+      const command = executeCommand.mock.calls[0][0] as string;
+      const codexHome = mkdtempSync(join(tmpdir(), "codex-probe-"));
+      // A PATH without a codex binary, as in an image with only codex-acp.
+      const probe = () =>
+        execFileSync("sh", ["-c", command], {
+          env: { PATH: "/usr/bin:/bin", CODEX_HOME: codexHome },
+        }).toString();
+
+      executeCommand.mockResolvedValue(bashOutput({ stdout: probe() }));
+      await expect(AcpService.getAuthStatus("codex")).resolves.toBe("unknown");
+      writeFileSync(join(codexHome, "auth.json"), "{}");
+      executeCommand.mockResolvedValue(bashOutput({ stdout: probe() }));
+      await expect(AcpService.getAuthStatus("codex")).resolves.toBe(
+        "authenticated",
+      );
+    });
   });
 
   describe("gemini-cli (credentials file check)", () => {

@@ -1,0 +1,98 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "test-utils";
+import { AcpSubscriptionSignIn } from "#/components/features/settings/acp-subscription-sign-in";
+import type { AcpLoginState } from "#/api/acp-service/acp-login";
+
+const login = vi.hoisted(() => ({
+  available: true,
+  state: { state: "idle" } as AcpLoginState,
+  busy: false,
+  error: null as string | null,
+  start: vi.fn(),
+  submitCode: vi.fn(),
+  cancel: vi.fn(),
+}));
+vi.mock("#/hooks/use-acp-login", () => ({ useAcpLogin: () => login }));
+
+function renderSignIn(providerKey: string, authStatus = "unauthenticated") {
+  return renderWithProviders(
+    <AcpSubscriptionSignIn
+      providerKey={providerKey}
+      providerName={providerKey}
+      authStatus={authStatus as "unauthenticated" | "authenticated"}
+      testIdPrefix="t"
+    />,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  login.available = true;
+  login.state = { state: "idle" };
+  login.submitCode.mockResolvedValue(undefined);
+});
+
+describe("AcpSubscriptionSignIn", () => {
+  it("offers the sign-in and starts it", async () => {
+    renderSignIn("codex");
+    await userEvent.click(screen.getByTestId("t-sign-in-start"));
+    expect(login.start).toHaveBeenCalledOnce();
+  });
+
+  it("shows Codex's link and one-time code", () => {
+    login.state = {
+      state: "waiting",
+      url: "https://auth.openai.com/codex/device",
+      userCode: "ABCD-EF123",
+      needsCode: false,
+    };
+    renderSignIn("codex");
+    expect(screen.getByTestId("t-sign-in-code")).toHaveTextContent(
+      "ABCD-EF123",
+    );
+    expect(screen.getByTestId("t-sign-in-link")).toHaveAttribute(
+      "href",
+      "https://auth.openai.com/codex/device",
+    );
+    expect(screen.queryByTestId("t-sign-in-start")).not.toBeInTheDocument();
+    expect(screen.getByTestId("t-sign-in-cancel")).toBeInTheDocument();
+  });
+
+  it("sends Google's code and refuses one that is not a code", async () => {
+    login.state = {
+      state: "waiting",
+      url: "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+      userCode: null,
+      needsCode: true,
+    };
+    renderSignIn("gemini-cli");
+    const input = screen.getByTestId("t-sign-in-code-input");
+
+    await userEvent.type(input, "not a code");
+    await userEvent.click(screen.getByTestId("t-sign-in-submit"));
+    expect(login.submitCode).not.toHaveBeenCalled();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "4/0AbCdEfGhIjKl");
+    await userEvent.click(screen.getByTestId("t-sign-in-submit"));
+    expect(login.submitCode).toHaveBeenCalledWith("4/0AbCdEfGhIjKl");
+  });
+
+  it("says when the last sign-in failed", () => {
+    login.state = { state: "failed" };
+    renderSignIn("gemini-cli");
+    expect(screen.getByTestId("t-sign-in-failed")).toBeInTheDocument();
+    expect(screen.getByTestId("t-sign-in-start")).toBeInTheDocument();
+  });
+
+  it("renders nothing once signed in, or where the sign-in is not available", () => {
+    const { container, unmount } = renderSignIn("codex", "authenticated");
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+
+    login.available = false;
+    expect(renderSignIn("codex").container).toBeEmptyDOMElement();
+  });
+});
