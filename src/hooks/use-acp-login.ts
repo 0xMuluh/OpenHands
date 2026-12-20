@@ -86,7 +86,7 @@ export function useAcpLogins(logins: readonly AcpLogin[]) {
     error: errors[login] ?? null,
     start: () => run(index, (l) => AcpLoginService.start(l)),
     submitCode: (code: string) =>
-      run(index, () => AcpLoginService.submitCode(code)),
+      run(index, (l) => AcpLoginService.submitCode(l, code)),
     cancel: () => run(index, (l) => AcpLoginService.cancel(l)),
   }));
 

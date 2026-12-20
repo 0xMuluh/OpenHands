@@ -153,8 +153,9 @@ First-time users get a four-step onboarding modal. To onboard an ACP agent:
 
 On a local backend, the credentials step and the agent profile editor
 (**Agents**) offer **Sign in with ChatGPT** for Codex, **Sign in with Google**
-for Gemini CLI, and **Sign in with ChatGPT**, **Sign in with GitHub Copilot**
-and **Sign in with SuperGrok** for OpenCode, for an agent-server host where you
+for Gemini CLI and Antigravity, and **Sign in with ChatGPT**, **Sign in with
+GitHub Copilot** and **Sign in with SuperGrok** for OpenCode, for an agent-server
+host where you
 can't open a terminal (for example one running in a remote job). Canvas runs
 the provider's own sign-in on that host in a tmux session
 (`tmux -L acp-login`), so tmux must be installed there:
@@ -178,6 +179,14 @@ the provider's own sign-in on that host in a tmux session
   `OPENCODE_AUTH_CONTENT` instead of that file when the secret is set, so leave
   it blank to use the sign-in. All three buttons stay available, so you can add
   another subscription later.
+
+- **Antigravity** — `agy login --no-browser` (the `agy` the agent launches,
+  installed on the host) shows a Google link; you paste back the code Google
+  shows, or the whole address of the page it lands on. `agy login --status`
+  then confirms the login, which `agy` keeps in the system keyring or, without
+  one, under `~/.gemini/antigravity-cli`. Gemini CLI's Google sign-in now serves
+  Gemini Code Assist Standard/Enterprise only; free and Google AI Pro/Ultra
+  accounts sign in through Antigravity.
 
 The sign-in keeps running if you reload the page; Settings picks it up again.
 

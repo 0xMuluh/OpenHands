@@ -14,7 +14,7 @@ import {
   acpLoginsFor,
   geminiCliPackage,
   opencodePackage,
-  isValidGeminiCode,
+  isValidGoogleCode,
   parseLoginScreen,
   runScript,
   submitCodeCommand,
@@ -80,11 +80,23 @@ const OPENCODE_SUPERGROK_SCREEN = `┌  Add credential
 ACP_LOGIN_STATUS:
 ACP_LOGIN_ALIVE`;
 
+// What `agy login --no-browser` (1.6.1) prints, as tmux captures it.
+const ANTIGRAVITY_URL =
+  "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=x.apps.googleusercontent.com&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=s";
+const ANTIGRAVITY_SCREEN = `Open this URL in a browser to sign in with Google:
+
+  ${ANTIGRAVITY_URL}
+
+Paste the authorization code (or full callback URL) and press Enter:
+ACP_LOGIN_STATUS:
+ACP_LOGIN_ALIVE`;
+
 describe("supportsAcpLogin", () => {
-  it("covers Codex, Gemini CLI and OpenCode only", () => {
+  it("covers Codex, Gemini CLI, OpenCode and Antigravity only", () => {
     expect(supportsAcpLogin("codex")).toBe(true);
     expect(supportsAcpLogin("gemini-cli")).toBe(true);
     expect(supportsAcpLogin("opencode")).toBe(true);
+    expect(supportsAcpLogin("antigravity")).toBe(true);
     expect(supportsAcpLogin("claude-code")).toBe(false);
     expect(supportsAcpLogin(undefined)).toBe(false);
   });
@@ -119,6 +131,15 @@ describe("parseLoginScreen", () => {
     expect(parseLoginScreen("gemini-cli", GEMINI_SCREEN)).toEqual({
       state: "waiting",
       url: GEMINI_URL,
+      userCode: null,
+      needsCode: true,
+    });
+  });
+
+  it("reads Antigravity's link and asks for Google's code", () => {
+    expect(parseLoginScreen("antigravity", ANTIGRAVITY_SCREEN)).toEqual({
+      state: "waiting",
+      url: ANTIGRAVITY_URL,
       userCode: null,
       needsCode: true,
     });
@@ -188,26 +209,48 @@ describe("parseLoginScreen", () => {
   });
 });
 
-describe("submitCodeCommand", () => {
-  it("types an authorization code into the Gemini session", () => {
-    const command = submitCodeCommand(" 4/0AbCd-efG_h.ij ");
-    expect(command).toContain(
-      "send-keys -t acp-login-gemini-cli -l '4/0AbCd-efG_h.ij'",
-    );
-    expect(command).toContain("Enter");
-  });
+const ANTIGRAVITY_CALLBACK =
+  "https://antigravity.google/oauth-callback?state=s&code=4%2F0AbCd-efG_h.ij&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fflexible-api";
 
-  it.each(["abc'; rm -rf ~; '", "4/0Ab $(id)", "short", ""])(
-    "refuses %j",
-    (code) => {
-      expect(isValidGeminiCode(code)).toBe(false);
-      expect(() => submitCodeCommand(code)).toThrow();
+describe("submitCodeCommand", () => {
+  it.each(["gemini-cli", "antigravity"] as const)(
+    "types an authorization code into the %s session",
+    (login) => {
+      const command = submitCodeCommand(login, " 4/0AbCd-efG_h.ij ");
+      expect(command).toContain(
+        `send-keys -t acp-login-${login} -l '4/0AbCd-efG_h.ij'`,
+      );
+      expect(command).toContain("Enter");
     },
   );
+
+  it("takes the whole page address Antigravity's sign-in lands on", () => {
+    expect(isValidGoogleCode("antigravity", ANTIGRAVITY_CALLBACK)).toBe(true);
+    expect(submitCodeCommand("antigravity", ANTIGRAVITY_CALLBACK)).toContain(
+      `-l '${ANTIGRAVITY_CALLBACK}'`,
+    );
+    expect(isValidGoogleCode("gemini-cli", ANTIGRAVITY_CALLBACK)).toBe(false);
+  });
+
+  it.each([
+    "abc'; rm -rf ~; '",
+    "4/0Ab $(id)",
+    "short",
+    "",
+    "https://antigravity.google/oauth-callback?code=x'$(id)'",
+    "https://evil.example/oauth-callback?code=4%2F0AbCd-efG",
+  ])("refuses %j", (code) => {
+    expect(isValidGoogleCode("antigravity", code)).toBe(false);
+    expect(() => submitCodeCommand("antigravity", code)).toThrow();
+  });
+
+  it("refuses to type into a sign-in that asks for no code", () => {
+    expect(() => submitCodeCommand("codex", "4/0AbCd-efG_h.ij")).toThrow();
+  });
 });
 
-/** Runs a session script with stand-ins for npx, tmux and sleep. */
-function runWithFakes(script: string, npx: string) {
+/** Runs a session script with stand-ins for npx, agy, tmux and sleep. */
+function runWithFakes(script: string, npx: string, agy = "exit 1") {
   const root = mkdtempSync(join(tmpdir(), "acp-login-"));
   const home = join(root, "home");
   const bin = join(root, "bin");
@@ -218,6 +261,7 @@ function runWithFakes(script: string, npx: string) {
     chmodSync(join(bin, name), 0o755);
   };
   fake("npx", npx);
+  fake("agy", agy);
   // OpenCode's Copilot sign-in waits for its deployment-type question.
   fake(
     "tmux",
@@ -233,6 +277,7 @@ function runWithFakes(script: string, npx: string) {
     "opencode-chatgpt",
     "opencode-copilot",
     "opencode-supergrok",
+    "antigravity",
   ]) {
     mkdirSync(state(provider), { recursive: true });
   }
@@ -303,6 +348,45 @@ describe("runScript", () => {
     expect(
       JSON.parse(readFileSync(join(home, ".gemini", "settings.json"), "utf8")),
     ).toEqual({ security: { auth: { selectedType: "gemini-api-key" } } });
+  });
+
+  // The fake agy keeps its "login" in a file: `login --no-browser` saves it when
+  // told to, `login --status` exits 0 only when it is there.
+  const fakeAgy = (saves: boolean) =>
+    [
+      'f="$HOME/.gemini/antigravity-cli/login"',
+      'case "$*" in',
+      '  *--status*) [ -f "$f" ];;',
+      saves
+        ? '  *) mkdir -p "$(dirname "$f")" && touch "$f";;'
+        : "  *) echo 'Error: login cancelled' >&2; exit 0;;",
+      "esac",
+    ].join("\n");
+
+  it("Antigravity: records done when agy saves the login", () => {
+    const { home, state } = runWithFakes(
+      runScript("antigravity"),
+      "exit 1",
+      fakeAgy(true),
+    );
+    expect(
+      readFileSync(join(state("antigravity"), "status"), "utf8").trim(),
+    ).toBe("done");
+    expect(existsSync(join(home, ".gemini", "antigravity-cli", "login"))).toBe(
+      true,
+    );
+  });
+
+  it("Antigravity: records failed when the sign-in ends without a login", () => {
+    // `agy login` exits 0 even when no code was entered.
+    const { state } = runWithFakes(
+      runScript("antigravity"),
+      "exit 1",
+      fakeAgy(false),
+    );
+    expect(
+      readFileSync(join(state("antigravity"), "status"), "utf8").trim(),
+    ).toBe("failed");
   });
 
   const OPENCODE_AUTH = join(".local", "share", "opencode", "auth.json");

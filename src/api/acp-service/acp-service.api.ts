@@ -57,9 +57,10 @@ function classifyCodex(out: BashOutput): AcpAuthStatus {
 }
 
 // Gemini CLI signs in via Google OAuth and Pi stores its logins in auth.json;
-// neither has a status command, so we check for the credential directly. The
-// command echoes present/absent and exits 0 either way; anything else (a shell
-// failure) ⇒ unknown.
+// neither has a status command, so we check for the credential directly
+// (Antigravity's status command is read the same way). The command echoes
+// present/absent and exits 0 either way; anything else (a shell failure) ⇒
+// unknown.
 function classifyPresence(out: BashOutput): AcpAuthStatus {
   // The command echoes exactly `present` / `absent` to stdout, so match trimmed
   // stdout exactly. Reading only stdout (not stderr) means a stray shell
@@ -87,6 +88,14 @@ const ACP_AUTH_PROBES: Record<string, AcpAuthProbe> = {
   "gemini-cli": {
     command:
       'test -f "$HOME/.gemini/oauth_creds.json" && echo present || echo absent',
+    classify: classifyPresence,
+  },
+  // Antigravity keeps its Google login in the system keyring or, without one,
+  // under ``~/.gemini/antigravity-cli``; ``agy login --status`` exits 0 when
+  // signed in. No ``agy`` installed ⇒ no output ⇒ unknown.
+  antigravity: {
+    command:
+      "if command -v agy >/dev/null 2>&1; then agy login --status >/dev/null 2>&1 && echo present || echo absent; fi",
     classify: classifyPresence,
   },
   // Pi seeds an empty ``{}`` auth.json on first run, so require an entry.

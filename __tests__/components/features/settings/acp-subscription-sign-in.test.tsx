@@ -85,6 +85,34 @@ describe("AcpSubscriptionSignIn", () => {
     expect(login.submitCode).toHaveBeenCalledWith("4/0AbCdEfGhIjKl");
   });
 
+  it("tells Gemini CLI users which Google accounts its sign-in takes", () => {
+    renderSignIn("gemini-cli");
+    expect(screen.getByTestId("t-sign-in-note")).toHaveTextContent(
+      "SETTINGS$ACP_LOGIN_GEMINI_CLI_NOTE",
+    );
+    renderSignIn("antigravity");
+    expect(screen.getAllByTestId("t-sign-in-note")).toHaveLength(1);
+  });
+
+  it("offers Antigravity Sign in with Google and takes the page address Google lands on", async () => {
+    renderSignIn("antigravity");
+    expect(screen.getByTestId("t-sign-in-start")).toHaveTextContent(
+      "SETTINGS$ACP_LOGIN_GOOGLE_BUTTON",
+    );
+    login.state = {
+      state: "waiting",
+      url: "https://accounts.google.com/o/oauth2/auth?x=1",
+      userCode: null,
+      needsCode: true,
+    };
+    renderSignIn("antigravity");
+    const callback =
+      "https://antigravity.google/oauth-callback?state=s&code=4%2F0AbCdEfGhIjKl";
+    await userEvent.type(screen.getByTestId("t-sign-in-code-input"), callback);
+    await userEvent.click(screen.getByTestId("t-sign-in-submit"));
+    expect(login.submitCode).toHaveBeenCalledWith(callback);
+  });
+
   it("says when the last sign-in failed", () => {
     login.state = { state: "failed" };
     renderSignIn("gemini-cli");

@@ -6839,6 +6839,24 @@
     "ca": "Inicia la sessió amb SuperGrok",
     "id": "Masuk dengan SuperGrok"
   },
+  "SETTINGS$ACP_LOGIN_GEMINI_CLI_NOTE": {
+    "en": "Gemini CLI's Google sign-in works with Gemini Code Assist Standard or Enterprise. With Google AI Pro, Ultra or a free Google account, use the Antigravity agent.",
+    "ja": "Gemini CLI の Google サインインは Gemini Code Assist Standard または Enterprise で使えます。Google AI Pro、Ultra、または無料の Google アカウントでは Antigravity エージェントを使ってください。",
+    "zh-CN": "Gemini CLI 的 Google 登录适用于 Gemini Code Assist Standard 或 Enterprise。使用 Google AI Pro、Ultra 或免费 Google 账号时，请使用 Antigravity 代理。",
+    "zh-TW": "Gemini CLI 的 Google 登入適用於 Gemini Code Assist Standard 或 Enterprise。使用 Google AI Pro、Ultra 或免費 Google 帳戶時，請使用 Antigravity 代理。",
+    "ko-KR": "Gemini CLI의 Google 로그인은 Gemini Code Assist Standard 또는 Enterprise에서 작동합니다. Google AI Pro, Ultra 또는 무료 Google 계정이라면 Antigravity 에이전트를 사용하세요.",
+    "no": "Gemini CLI sin Google-pålogging fungerer med Gemini Code Assist Standard eller Enterprise. Med Google AI Pro, Ultra eller en gratis Google-konto bruker du Antigravity-agenten.",
+    "it": "L'accesso Google di Gemini CLI funziona con Gemini Code Assist Standard o Enterprise. Con Google AI Pro, Ultra o un account Google gratuito, usa l'agente Antigravity.",
+    "pt": "O início de sessão Google do Gemini CLI funciona com o Gemini Code Assist Standard ou Enterprise. Com o Google AI Pro, o Ultra ou uma conta Google gratuita, utilize o agente Antigravity.",
+    "es": "El inicio de sesión de Google de Gemini CLI funciona con Gemini Code Assist Standard o Enterprise. Con Google AI Pro, Ultra o una cuenta de Google gratuita, usa el agente Antigravity.",
+    "ar": "يعمل تسجيل الدخول بحساب Google في Gemini CLI مع Gemini Code Assist Standard أو Enterprise. مع Google AI Pro أو Ultra أو حساب Google مجاني، استخدم وكيل Antigravity.",
+    "fr": "La connexion Google de Gemini CLI fonctionne avec Gemini Code Assist Standard ou Enterprise. Avec Google AI Pro, Ultra ou un compte Google gratuit, utilisez l'agent Antigravity.",
+    "tr": "Gemini CLI'ın Google ile oturum açması Gemini Code Assist Standard veya Enterprise ile çalışır. Google AI Pro, Ultra veya ücretsiz bir Google hesabıyla Antigravity aracısını kullanın.",
+    "de": "Die Google-Anmeldung von Gemini CLI funktioniert mit Gemini Code Assist Standard oder Enterprise. Mit Google AI Pro, Ultra oder einem kostenlosen Google-Konto verwenden Sie den Antigravity-Agenten.",
+    "uk": "Вхід через Google у Gemini CLI працює з Gemini Code Assist Standard або Enterprise. З Google AI Pro, Ultra або безкоштовним обліковим записом Google використовуйте агента Antigravity.",
+    "ca": "L'inici de sessió de Google del Gemini CLI funciona amb Gemini Code Assist Standard o Enterprise. Amb Google AI Pro, Ultra o un compte de Google gratuït, feu servir l'agent Antigravity.",
+    "id": "Masuk dengan Google di Gemini CLI berfungsi dengan Gemini Code Assist Standard atau Enterprise. Dengan Google AI Pro, Ultra, atau akun Google gratis, gunakan agen Antigravity."
+  },
   "SETTINGS$ACP_LOGIN_STARTING": {
     "en": "Starting the sign-in…",
     "ja": "サインインを開始しています…",
