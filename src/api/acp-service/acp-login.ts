@@ -16,15 +16,38 @@ import { getAgentServerClientOptions } from "../agent-server-client-options";
  *   at a scratch home, so a cancelled sign-in never changes the real
  *   ``~/.gemini``; once the scratch home holds ``oauth_creds.json`` it is copied
  *   in and Google sign-in becomes the selected auth type.
+ * - OpenCode: ``opencode auth login`` with the provider and method given, so it
+ *   asks nothing, prints a device link and code (ChatGPT Plus/Pro, GitHub
+ *   Copilot or SuperGrok) and saves the login in OpenCode's ``auth.json``.
  */
 
-export const ACP_LOGIN_PROVIDERS = ["codex", "gemini-cli"] as const;
-export type AcpLoginProvider = (typeof ACP_LOGIN_PROVIDERS)[number];
+/** One sign-in Canvas can run; a provider may offer several. */
+export const ACP_LOGINS = [
+  "codex",
+  "gemini-cli",
+  "opencode-chatgpt",
+  "opencode-copilot",
+  "opencode-supergrok",
+] as const;
+export type AcpLogin = (typeof ACP_LOGINS)[number];
+
+const PROVIDER_LOGINS: Record<string, readonly AcpLogin[]> = {
+  codex: ["codex"],
+  "gemini-cli": ["gemini-cli"],
+  opencode: ["opencode-chatgpt", "opencode-copilot", "opencode-supergrok"],
+};
+
+/** The sign-ins offered for an ACP provider (``acp_server``), in button order. */
+export function acpLoginsFor(
+  providerKey: string | null | undefined,
+): readonly AcpLogin[] {
+  return PROVIDER_LOGINS[providerKey ?? ""] ?? [];
+}
 
 export function supportsAcpLogin(
   providerKey: string | null | undefined,
-): providerKey is AcpLoginProvider {
-  return (ACP_LOGIN_PROVIDERS as readonly string[]).includes(providerKey ?? "");
+): boolean {
+  return acpLoginsFor(providerKey).length > 0;
 }
 
 /** The Codex CLI that runs the device sign-in (the ACP registry only pins the
@@ -32,24 +55,55 @@ export function supportsAcpLogin(
  * ``codex-acp`` reads. */
 export const CODEX_CLI_PACKAGE = "@openai/codex@0.179.0";
 const GEMINI_CLI_FALLBACK_PACKAGE = "@google/gemini-cli@0.46.0";
+const OPENCODE_FALLBACK_PACKAGE = "opencode-ai@1.18.23";
 
-/** The Gemini CLI the agent itself launches, so the sign-in matches it. */
+/** The package the agent itself launches, so the sign-in matches it. */
+function registryPackage(
+  provider: string,
+  prefix: string,
+  fallback: string,
+): string {
+  const command = getClientAcpProvider(provider)?.default_command ?? [];
+  return command.find((part) => part.startsWith(prefix)) ?? fallback;
+}
+
 export function geminiCliPackage(): string {
-  const command = getClientAcpProvider("gemini-cli")?.default_command ?? [];
-  return (
-    command.find((part) => part.startsWith("@google/gemini-cli@")) ??
-    GEMINI_CLI_FALLBACK_PACKAGE
+  return registryPackage(
+    "gemini-cli",
+    "@google/gemini-cli@",
+    GEMINI_CLI_FALLBACK_PACKAGE,
   );
 }
+
+export function opencodePackage(): string {
+  return registryPackage("opencode", "opencode-ai@", OPENCODE_FALLBACK_PACKAGE);
+}
+
+/** ``opencode auth login`` provider id and method label for each sign-in. */
+const OPENCODE_LOGINS = {
+  "opencode-chatgpt": {
+    provider: "openai",
+    method: "ChatGPT Pro/Plus (headless)",
+  },
+  "opencode-copilot": {
+    provider: "github-copilot",
+    method: "Login with GitHub Copilot",
+  },
+  "opencode-supergrok": {
+    provider: "xai",
+    method: "SuperGrok Subscription",
+  },
+} as const;
 
 const SOCKET = "acp-login";
 const COMMAND_TIMEOUT_SECONDS = 20;
 /** Google authorization codes are URL-safe tokens such as ``4/0Ab…``. */
 const GEMINI_CODE_PATTERN = /^[A-Za-z0-9/_.-]{10,512}$/;
 
-const session = (provider: AcpLoginProvider) => `acp-login-${provider}`;
-const stateDir = (provider: AcpLoginProvider) =>
-  `"$HOME/.cache/acp-login/${provider}"`;
+const session = (login: AcpLogin) => `acp-login-${login}`;
+const stateDir = (login: AcpLogin) => `"$HOME/.cache/acp-login/${login}"`;
+const OPENCODE_AUTH_FILE =
+  '"${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json"';
 const tmux = `tmux -L ${SOCKET}`;
 
 // Merges ``security.auth.selectedType`` into Gemini's settings and refuses a
@@ -61,9 +115,44 @@ const SELECT_GOOGLE_LOGIN =
   's.security.auth.selectedType="oauth-personal";' +
   'fs.writeFileSync(p,JSON.stringify(s,null,2)+"\\n")\'';
 
+// Prints OpenCode's saved login for one provider (empty when there is none),
+// so the script can tell a new login from one saved earlier: ``opencode auth
+// login`` exits 0 even when the authorization fails.
+const OPENCODE_ENTRY =
+  'node -e \'const fs=require("fs");let a={};' +
+  'try{a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"))}catch{}' +
+  'const e=a[process.argv[2]];process.stdout.write(e?JSON.stringify(e):"")\'';
+
+function opencodeScript(login: keyof typeof OPENCODE_LOGINS): string {
+  const s = stateDir(login);
+  const { provider, method } = OPENCODE_LOGINS[login];
+  const lines = [
+    `before=$(${OPENCODE_ENTRY} ${OPENCODE_AUTH_FILE} ${provider})`,
+  ];
+  if (provider === "github-copilot") {
+    // Copilot first asks GitHub.com or Enterprise; GitHub.com is the default.
+    lines.push(
+      "(",
+      `  until ${tmux} capture-pane -p -t ${session(login)} | grep -q "deployment type"; do sleep 1; done`,
+      `  ${tmux} send-keys -t ${session(login)} Enter`,
+      ") &",
+    );
+  }
+  lines.push(
+    `(cd ${s} && npx -y ${opencodePackage()} auth login -p ${provider} -m '${method}')`,
+    `after=$(${OPENCODE_ENTRY} ${OPENCODE_AUTH_FILE} ${provider})`,
+    `if [ -n "$after" ] && [ "$after" != "$before" ]; then echo done > ${s}/status; else echo failed > ${s}/status; fi`,
+    "sleep 900",
+  );
+  return lines.join("\n");
+}
+
 /** The script the tmux session runs (exported for tests). */
-export function runScript(provider: AcpLoginProvider): string {
+export function runScript(provider: AcpLogin): string {
   const s = stateDir(provider);
+  if (provider in OPENCODE_LOGINS) {
+    return opencodeScript(provider as keyof typeof OPENCODE_LOGINS);
+  }
   if (provider === "codex") {
     return [
       `npx -y ${CODEX_CLI_PACKAGE} login --device-auth`,
@@ -95,7 +184,7 @@ export function runScript(provider: AcpLoginProvider): string {
 }
 
 /** Shell command that (re)starts the sign-in in a detached tmux session. */
-export function startCommand(provider: AcpLoginProvider): string {
+export function startCommand(provider: AcpLogin): string {
   const s = stateDir(provider);
   return [
     "command -v tmux >/dev/null 2>&1 || { echo ACP_LOGIN_NO_TMUX; exit 1; }",
@@ -108,7 +197,7 @@ export function startCommand(provider: AcpLoginProvider): string {
 }
 
 /** Shell command that prints the session's screen and the sign-in result. */
-export function readCommand(provider: AcpLoginProvider): string {
+export function readCommand(provider: AcpLogin): string {
   const s = stateDir(provider);
   return [
     `${tmux} capture-pane -J -p -S -200 -t ${session(provider)} 2>/dev/null`,
@@ -118,7 +207,7 @@ export function readCommand(provider: AcpLoginProvider): string {
 }
 
 /** Shell command that stops the sign-in and removes its scratch files. */
-export function cancelCommand(provider: AcpLoginProvider): string {
+export function cancelCommand(provider: AcpLogin): string {
   return `${tmux} kill-session -t ${session(provider)} 2>/dev/null; rm -rf ${stateDir(provider)}`;
 }
 
@@ -146,14 +235,21 @@ export type AcpLoginState =
   | { state: "failed" }
   | { state: "idle" };
 
-const LINKS: Record<AcpLoginProvider, RegExp> = {
+const OPENCODE_LINK = /(?<=Go to: )https:\/\/\S+/;
+const OPENCODE_CODE = /enter code: ([A-Za-z0-9-]{4,})/i;
+
+const LINKS: Record<AcpLogin, RegExp> = {
   codex: /https:\/\/auth\.openai\.com\/codex\/device\S*/,
   "gemini-cli": /https:\/\/accounts\.google\.com\/o\/oauth2\/\S+/,
+  // OpenCode prints "Go to: <link>" and then "… enter code: <code>".
+  "opencode-chatgpt": OPENCODE_LINK,
+  "opencode-copilot": OPENCODE_LINK,
+  "opencode-supergrok": OPENCODE_LINK,
 };
 
 /** Reads what {@link readCommand} printed. */
 export function parseLoginScreen(
-  provider: AcpLoginProvider,
+  provider: AcpLogin,
   output: string,
 ): AcpLoginState {
   const status = /ACP_LOGIN_STATUS:(\w*)/.exec(output)?.[1] ?? "";
@@ -165,8 +261,11 @@ export function parseLoginScreen(
   }
   const url = LINKS[provider].exec(output)?.[0];
   if (!url) return { state: "starting" };
-  if (provider === "codex") {
-    const userCode = /\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(output)?.[0] ?? null;
+  if (provider !== "gemini-cli") {
+    const userCode =
+      provider === "codex"
+        ? (/\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(output)?.[0] ?? null)
+        : (OPENCODE_CODE.exec(output)?.[1] ?? null);
     return userCode
       ? { state: "waiting", url, userCode, needsCode: false }
       : { state: "starting" };
@@ -188,7 +287,7 @@ class AcpLoginService {
     return new BashClient(getAgentServerClientOptions());
   }
 
-  static async start(provider: AcpLoginProvider): Promise<void> {
+  static async start(provider: AcpLogin): Promise<void> {
     const out = await this.bash().executeCommand(
       startCommand(provider),
       undefined,
@@ -203,7 +302,7 @@ class AcpLoginService {
     }
   }
 
-  static async read(provider: AcpLoginProvider): Promise<AcpLoginState> {
+  static async read(provider: AcpLogin): Promise<AcpLoginState> {
     const out = await this.bash().executeCommand(
       readCommand(provider),
       undefined,
@@ -220,7 +319,7 @@ class AcpLoginService {
     );
   }
 
-  static async cancel(provider: AcpLoginProvider): Promise<void> {
+  static async cancel(provider: AcpLogin): Promise<void> {
     await this.bash().executeCommand(
       cancelCommand(provider),
       undefined,

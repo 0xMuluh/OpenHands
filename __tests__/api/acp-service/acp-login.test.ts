@@ -11,7 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  acpLoginsFor,
   geminiCliPackage,
+  opencodePackage,
   isValidGeminiCode,
   parseLoginScreen,
   runScript,
@@ -43,16 +45,63 @@ Enter the authorization code:
 ACP_LOGIN_STATUS:
 ACP_LOGIN_ALIVE`;
 
+// What `opencode auth login -p … -m …` (1.18.23) prints for a device login.
+const OPENCODE_CHATGPT_SCREEN = `┌  Add credential
+│
+●  Go to: https://auth.openai.com/codex/device
+│
+●  Enter code: ABCD-EF123
+│
+◒  Waiting for authorization...
+ACP_LOGIN_STATUS:
+ACP_LOGIN_ALIVE`;
+
+const OPENCODE_COPILOT_SCREEN = `┌  Add credential
+│
+◇  Select GitHub deployment type
+│  GitHub.com
+│
+●  Go to: https://github.com/login/device
+│
+●  Enter code: 1A2B-3C4D
+│
+◒  Waiting for authorization...
+ACP_LOGIN_STATUS:
+ACP_LOGIN_ALIVE`;
+
+// xAI's device sign-in prints its own instructions line.
+const OPENCODE_SUPERGROK_SCREEN = `┌  Add credential
+│
+●  Go to: https://accounts.x.ai/device?user_code=WXYZ-1234
+│
+●  Open https://accounts.x.ai/device on any device and enter code: WXYZ-1234
+│
+◒  Waiting for authorization...
+ACP_LOGIN_STATUS:
+ACP_LOGIN_ALIVE`;
+
 describe("supportsAcpLogin", () => {
-  it("covers Codex and Gemini CLI only", () => {
+  it("covers Codex, Gemini CLI and OpenCode only", () => {
     expect(supportsAcpLogin("codex")).toBe(true);
     expect(supportsAcpLogin("gemini-cli")).toBe(true);
+    expect(supportsAcpLogin("opencode")).toBe(true);
     expect(supportsAcpLogin("claude-code")).toBe(false);
     expect(supportsAcpLogin(undefined)).toBe(false);
   });
 
-  it("signs in with the Gemini CLI the agent launches", () => {
+  it("offers OpenCode ChatGPT, GitHub Copilot and SuperGrok sign-ins", () => {
+    expect(acpLoginsFor("opencode")).toEqual([
+      "opencode-chatgpt",
+      "opencode-copilot",
+      "opencode-supergrok",
+    ]);
+    expect(acpLoginsFor("codex")).toEqual(["codex"]);
+    expect(acpLoginsFor("pi")).toEqual([]);
+  });
+
+  it("signs in with the Gemini CLI and OpenCode the agent launches", () => {
     expect(geminiCliPackage()).toMatch(/^@google\/gemini-cli@\d/);
+    expect(opencodePackage()).toMatch(/^opencode-ai@\d/);
   });
 });
 
@@ -72,6 +121,39 @@ describe("parseLoginScreen", () => {
       url: GEMINI_URL,
       userCode: null,
       needsCode: true,
+    });
+  });
+
+  it("reads OpenCode's ChatGPT link and code", () => {
+    expect(
+      parseLoginScreen("opencode-chatgpt", OPENCODE_CHATGPT_SCREEN),
+    ).toEqual({
+      state: "waiting",
+      url: "https://auth.openai.com/codex/device",
+      userCode: "ABCD-EF123",
+      needsCode: false,
+    });
+  });
+
+  it("reads OpenCode's GitHub Copilot link and code", () => {
+    expect(
+      parseLoginScreen("opencode-copilot", OPENCODE_COPILOT_SCREEN),
+    ).toEqual({
+      state: "waiting",
+      url: "https://github.com/login/device",
+      userCode: "1A2B-3C4D",
+      needsCode: false,
+    });
+  });
+
+  it("reads OpenCode's SuperGrok link and code", () => {
+    expect(
+      parseLoginScreen("opencode-supergrok", OPENCODE_SUPERGROK_SCREEN),
+    ).toEqual({
+      state: "waiting",
+      url: "https://accounts.x.ai/device?user_code=WXYZ-1234",
+      userCode: "WXYZ-1234",
+      needsCode: false,
     });
   });
 
@@ -136,12 +218,22 @@ function runWithFakes(script: string, npx: string) {
     chmodSync(join(bin, name), 0o755);
   };
   fake("npx", npx);
-  fake("tmux", "exit 0");
+  // OpenCode's Copilot sign-in waits for its deployment-type question.
+  fake(
+    "tmux",
+    'case "$*" in *capture-pane*) echo "Select GitHub deployment type";; esac',
+  );
   // The scripts park for 15 minutes; the watcher polls every second.
   fake("sleep", '[ "$1" = 900 ] || /bin/sleep 0.05');
   const state = (provider: string) =>
     join(home, ".cache", "acp-login", provider);
-  for (const provider of ["codex", "gemini-cli"]) {
+  for (const provider of [
+    "codex",
+    "gemini-cli",
+    "opencode-chatgpt",
+    "opencode-copilot",
+    "opencode-supergrok",
+  ]) {
     mkdirSync(state(provider), { recursive: true });
   }
   execFileSync("sh", ["-c", script], {
@@ -211,5 +303,42 @@ describe("runScript", () => {
     expect(
       JSON.parse(readFileSync(join(home, ".gemini", "settings.json"), "utf8")),
     ).toEqual({ security: { auth: { selectedType: "gemini-api-key" } } });
+  });
+
+  const OPENCODE_AUTH = join(".local", "share", "opencode", "auth.json");
+  const saveOpencodeLogin = (provider: string, access: string) =>
+    [
+      'mkdir -p "$HOME/.local/share/opencode"',
+      `echo '{"${provider}":{"type":"oauth","access":"${access}","refresh":"r","expires":1}}' > "$HOME/.local/share/opencode/auth.json"`,
+    ].join("\n");
+
+  it.each([
+    ["opencode-chatgpt", "openai"],
+    ["opencode-copilot", "github-copilot"],
+    ["opencode-supergrok", "xai"],
+  ])("%s: records done when OpenCode saves a new login", (login, provider) => {
+    const { home, state } = runWithFakes(
+      runScript(login as "opencode-chatgpt"),
+      saveOpencodeLogin(provider, "new"),
+    );
+    expect(readFileSync(join(state(login), "status"), "utf8").trim()).toBe(
+      "done",
+    );
+    expect(
+      JSON.parse(readFileSync(join(home, OPENCODE_AUTH), "utf8"))[provider]
+        .access,
+    ).toBe("new");
+  });
+
+  it("OpenCode: records failed when the login ends without a new one", () => {
+    // `opencode auth login` exits 0 even when the authorization fails.
+    const script = [
+      saveOpencodeLogin("openai", "old"),
+      runScript("opencode-chatgpt"),
+    ].join("\n");
+    const { state } = runWithFakes(script, "exit 0");
+    expect(
+      readFileSync(join(state("opencode-chatgpt"), "status"), "utf8").trim(),
+    ).toBe("failed");
   });
 });
