@@ -25,6 +25,11 @@ const BUTTONS: Record<AcpLogin, I18nKey> = {
   antigravity: I18nKey.SETTINGS$ACP_LOGIN_GOOGLE_BUTTON,
 };
 
+/** A line under the description for providers whose sign-in suits only some accounts. */
+const NOTES: Partial<Record<string, I18nKey>> = {
+  "gemini-cli": I18nKey.SETTINGS$ACP_LOGIN_GEMINI_CLI_NOTE,
+};
+
 /**
  * "Sign in with ChatGPT / Google / GitHub Copilot / SuperGrok" for Codex, Gemini CLI,
  * OpenCode and Antigravity on a local backend: runs the provider's own sign-in on the
@@ -56,6 +61,7 @@ export function AcpSubscriptionSignIn({
     return running || !single || authStatus !== "authenticated";
   });
   if (shown.length === 0) return null;
+  const note = NOTES[providerKey];
 
   return (
     <section
@@ -65,6 +71,16 @@ export function AcpSubscriptionSignIn({
       <Typography.Paragraph size="sm" leading="5" className="text-tertiary-alt">
         {t(I18nKey.SETTINGS$ACP_LOGIN_DESCRIPTION, { provider: providerName })}
       </Typography.Paragraph>
+      {note && (
+        <Typography.Paragraph
+          size="sm"
+          leading="5"
+          className="text-tertiary-alt"
+          testId={`${testIdPrefix}-sign-in-note`}
+        >
+          {t(note)}
+        </Typography.Paragraph>
+      )}
       {shown.map((control) => (
         <AcpLoginBlock
           key={control.login}

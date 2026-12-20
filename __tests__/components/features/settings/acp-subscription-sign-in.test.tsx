@@ -85,6 +85,15 @@ describe("AcpSubscriptionSignIn", () => {
     expect(login.submitCode).toHaveBeenCalledWith("4/0AbCdEfGhIjKl");
   });
 
+  it("tells Gemini CLI users which Google accounts its sign-in takes", () => {
+    renderSignIn("gemini-cli");
+    expect(screen.getByTestId("t-sign-in-note")).toHaveTextContent(
+      "SETTINGS$ACP_LOGIN_GEMINI_CLI_NOTE",
+    );
+    renderSignIn("antigravity");
+    expect(screen.getAllByTestId("t-sign-in-note")).toHaveLength(1);
+  });
+
   it("offers Antigravity Sign in with Google and takes the page address Google lands on", async () => {
     renderSignIn("antigravity");
     expect(screen.getByTestId("t-sign-in-start")).toHaveTextContent(
