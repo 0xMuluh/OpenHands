@@ -8,7 +8,8 @@ import { Typography } from "#/ui/typography";
 import { I18nKey } from "#/i18n/declaration";
 import {
   acpLoginsFor,
-  isValidGeminiCode,
+  isValidGoogleCode,
+  needsPastedCode,
   type AcpLogin,
 } from "#/api/acp-service/acp-login";
 import { useAcpLogins, type AcpLoginControl } from "#/hooks/use-acp-login";
@@ -21,11 +22,12 @@ const BUTTONS: Record<AcpLogin, I18nKey> = {
   "opencode-chatgpt": I18nKey.SETTINGS$ACP_LOGIN_CHATGPT_BUTTON,
   "opencode-copilot": I18nKey.SETTINGS$ACP_LOGIN_COPILOT_BUTTON,
   "opencode-supergrok": I18nKey.SETTINGS$ACP_LOGIN_SUPERGROK_BUTTON,
+  antigravity: I18nKey.SETTINGS$ACP_LOGIN_GOOGLE_BUTTON,
 };
 
 /**
- * "Sign in with ChatGPT / Google / GitHub Copilot / SuperGrok" for Codex, Gemini CLI and
- * OpenCode on a local backend: runs the provider's own sign-in on the
+ * "Sign in with ChatGPT / Google / GitHub Copilot / SuperGrok" for Codex, Gemini CLI,
+ * OpenCode and Antigravity on a local backend: runs the provider's own sign-in on the
  * agent-server host (see {@link useAcpLogins}) and shows the link and code it
  * prints, so a login can be made where nobody can open a terminal on that
  * host. Renders nothing for other providers, on cloud backends, and once the
@@ -93,7 +95,7 @@ function AcpLoginBlock({
   const running = state.state === "starting" || state.state === "waiting";
 
   const submit = async () => {
-    if (!isValidGeminiCode(code)) {
+    if (!isValidGoogleCode(login, code)) {
       setCodeRejected(true);
       return;
     }
@@ -128,7 +130,7 @@ function AcpLoginBlock({
         >
           <span>
             {t(
-              login === "gemini-cli"
+              needsPastedCode(login)
                 ? I18nKey.SETTINGS$ACP_LOGIN_GOOGLE_INSTRUCTIONS
                 : I18nKey.SETTINGS$ACP_LOGIN_DEVICE_INSTRUCTIONS,
             )}

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +145,34 @@ describe("AcpService.getAuthStatus", () => {
       executeCommand.mockResolvedValue(bashOutput({ stdout: "absent\n" }));
       await expect(AcpService.getAuthStatus("gemini-cli")).resolves.toBe(
         "unauthenticated",
+      );
+    });
+  });
+
+  describe("antigravity (agy login --status)", () => {
+    const probe = (agy: string | null) => {
+      const bin = mkdtempSync(join(tmpdir(), "agy-probe-"));
+      if (agy !== null) {
+        writeFileSync(join(bin, "agy"), `#!/bin/sh\n${agy}\n`);
+        chmodSync(join(bin, "agy"), 0o755);
+      }
+      return execFileSync("sh", ["-c", executeCommand.mock.calls[0][0]], {
+        env: { PATH: `${bin}:/usr/bin:/bin` },
+      }).toString();
+    };
+
+    it("reads the exit status of agy's own check", async () => {
+      executeCommand.mockResolvedValue(bashOutput({ stdout: "absent\n" }));
+      await expect(AcpService.getAuthStatus("antigravity")).resolves.toBe(
+        "unauthenticated",
+      );
+      expect(probe("exit 0")).toBe("present\n");
+      expect(probe("exit 1")).toBe("absent\n");
+      // Without agy nothing is printed, which classifies as unknown.
+      expect(probe(null)).toBe("");
+      executeCommand.mockResolvedValue(bashOutput({ stdout: "" }));
+      await expect(AcpService.getAuthStatus("antigravity")).resolves.toBe(
+        "unknown",
       );
     });
   });

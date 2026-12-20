@@ -19,6 +19,9 @@ import { getAgentServerClientOptions } from "../agent-server-client-options";
  * - OpenCode: ``opencode auth login`` with the provider and method given, so it
  *   asks nothing, prints a device link and code (ChatGPT Plus/Pro, GitHub
  *   Copilot or SuperGrok) and saves the login in OpenCode's ``auth.json``.
+ * - Antigravity: ``agy login --no-browser`` prints a Google link and asks for
+ *   the code Google shows (or the whole page address it lands on); ``agy login
+ *   --status`` then tells whether the login was saved.
  */
 
 /** One sign-in Canvas can run; a provider may offer several. */
@@ -28,6 +31,7 @@ export const ACP_LOGINS = [
   "opencode-chatgpt",
   "opencode-copilot",
   "opencode-supergrok",
+  "antigravity",
 ] as const;
 export type AcpLogin = (typeof ACP_LOGINS)[number];
 
@@ -35,6 +39,7 @@ const PROVIDER_LOGINS: Record<string, readonly AcpLogin[]> = {
   codex: ["codex"],
   "gemini-cli": ["gemini-cli"],
   opencode: ["opencode-chatgpt", "opencode-copilot", "opencode-supergrok"],
+  antigravity: ["antigravity"],
 };
 
 /** The sign-ins offered for an ACP provider (``acp_server``), in button order. */
@@ -98,7 +103,21 @@ const OPENCODE_LOGINS = {
 const SOCKET = "acp-login";
 const COMMAND_TIMEOUT_SECONDS = 20;
 /** Google authorization codes are URL-safe tokens such as ``4/0Ab…``. */
-const GEMINI_CODE_PATTERN = /^[A-Za-z0-9/_.-]{10,512}$/;
+const GOOGLE_CODE_PATTERN = /^[A-Za-z0-9/_.-]{10,512}$/;
+/** Antigravity also takes the whole address Google sends the browser back to. */
+const ANTIGRAVITY_CALLBACK_PATTERN =
+  /^https:\/\/antigravity\.google\/oauth-callback\?[A-Za-z0-9/_.~%&=+-]{10,2048}$/;
+
+/** The sign-ins that wait for a code pasted back from Google, and the line
+ * each prints once it waits for it. */
+const CODE_PROMPTS: Partial<Record<AcpLogin, string>> = {
+  "gemini-cli": "Enter the authorization code",
+  antigravity: "Paste the authorization code",
+};
+
+export function needsPastedCode(login: AcpLogin): boolean {
+  return login in CODE_PROMPTS;
+}
 
 const session = (login: AcpLogin) => `acp-login-${login}`;
 const stateDir = (login: AcpLogin) => `"$HOME/.cache/acp-login/${login}"`;
@@ -152,6 +171,13 @@ export function runScript(provider: AcpLogin): string {
   const s = stateDir(provider);
   if (provider in OPENCODE_LOGINS) {
     return opencodeScript(provider as keyof typeof OPENCODE_LOGINS);
+  }
+  if (provider === "antigravity") {
+    return [
+      `(cd ${s} && agy login --no-browser)`,
+      `if agy login --status >/dev/null 2>&1; then echo done > ${s}/status; else echo failed > ${s}/status; fi`,
+      "sleep 900",
+    ].join("\n");
   }
   if (provider === "codex") {
     return [
@@ -211,15 +237,21 @@ export function cancelCommand(provider: AcpLogin): string {
   return `${tmux} kill-session -t ${session(provider)} 2>/dev/null; rm -rf ${stateDir(provider)}`;
 }
 
-export function isValidGeminiCode(code: string): boolean {
-  return GEMINI_CODE_PATTERN.test(code.trim());
+export function isValidGoogleCode(login: AcpLogin, code: string): boolean {
+  const trimmed = code.trim();
+  return (
+    GOOGLE_CODE_PATTERN.test(trimmed) ||
+    (login === "antigravity" && ANTIGRAVITY_CALLBACK_PATTERN.test(trimmed))
+  );
 }
 
-/** Shell command that types Google's code into the waiting Gemini sign-in. */
-export function submitCodeCommand(code: string): string {
+/** Shell command that types Google's code into the waiting sign-in. */
+export function submitCodeCommand(login: AcpLogin, code: string): string {
   const trimmed = code.trim();
-  if (!isValidGeminiCode(trimmed)) throw new Error("invalid code");
-  const target = session("gemini-cli");
+  if (!needsPastedCode(login) || !isValidGoogleCode(login, trimmed)) {
+    throw new Error("invalid code");
+  }
+  const target = session(login);
   return `${tmux} send-keys -t ${target} -l '${trimmed}' && ${tmux} send-keys -t ${target} Enter`;
 }
 
@@ -236,15 +268,17 @@ export type AcpLoginState =
   | { state: "idle" };
 
 const OPENCODE_LINK = /(?<=Go to: )https:\/\/\S+/;
+const GOOGLE_LINK = /https:\/\/accounts\.google\.com\/o\/oauth2\/\S+/;
 const OPENCODE_CODE = /enter code: ([A-Za-z0-9-]{4,})/i;
 
 const LINKS: Record<AcpLogin, RegExp> = {
   codex: /https:\/\/auth\.openai\.com\/codex\/device\S*/,
-  "gemini-cli": /https:\/\/accounts\.google\.com\/o\/oauth2\/\S+/,
+  "gemini-cli": GOOGLE_LINK,
   // OpenCode prints "Go to: <link>" and then "… enter code: <code>".
   "opencode-chatgpt": OPENCODE_LINK,
   "opencode-copilot": OPENCODE_LINK,
   "opencode-supergrok": OPENCODE_LINK,
+  antigravity: GOOGLE_LINK,
 };
 
 /** Reads what {@link readCommand} printed. */
@@ -261,7 +295,7 @@ export function parseLoginScreen(
   }
   const url = LINKS[provider].exec(output)?.[0];
   if (!url) return { state: "starting" };
-  if (provider !== "gemini-cli") {
+  if (!needsPastedCode(provider)) {
     const userCode =
       provider === "codex"
         ? (/\b[A-Z0-9]{4}-[A-Z0-9]{4,6}\b/.exec(output)?.[0] ?? null)
@@ -274,7 +308,7 @@ export function parseLoginScreen(
     state: "waiting",
     url,
     userCode: null,
-    needsCode: output.includes("Enter the authorization code"),
+    needsCode: output.includes(CODE_PROMPTS[provider] as string),
   };
 }
 
@@ -311,9 +345,9 @@ class AcpLoginService {
     return parseLoginScreen(provider, text(out));
   }
 
-  static async submitCode(code: string): Promise<void> {
+  static async submitCode(login: AcpLogin, code: string): Promise<void> {
     await this.bash().executeCommand(
-      submitCodeCommand(code),
+      submitCodeCommand(login, code),
       undefined,
       COMMAND_TIMEOUT_SECONDS,
     );
