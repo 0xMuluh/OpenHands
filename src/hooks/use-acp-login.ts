@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import AcpLoginService, {
-  supportsAcpLogin,
-  type AcpLoginProvider,
+  type AcpLogin,
   type AcpLoginState,
 } from "#/api/acp-service/acp-login";
 import { useActiveBackend } from "#/contexts/active-backend-context";
@@ -10,68 +9,86 @@ import { ACP_MODEL_DISCOVERY_QUERY_KEYS } from "#/hooks/query/query-keys";
 
 const POLL_MS = 2_000;
 
+export interface AcpLoginControl {
+  login: AcpLogin;
+  state: AcpLoginState;
+  busy: boolean;
+  error: string | null;
+  start: () => Promise<void>;
+  submitCode: (code: string) => Promise<void>;
+  cancel: () => Promise<void>;
+}
+
 /**
- * Drives the subscription sign-in of an ACP provider (see
+ * Drives the subscription sign-ins of an ACP provider (see
  * {@link AcpLoginService}) on a local backend, the only kind whose agent-server
- * host keeps the provider's login. Reads the sign-in screen once on mount, so a
- * sign-in started before a reload is picked up again, and every two seconds
- * while it runs. When it finishes, the login probe and the provider's model
+ * host keeps the provider's login. Reads each sign-in screen once on mount, so
+ * a sign-in started before a reload is picked up again, and every two seconds
+ * while it runs. When one finishes, the login probe and the provider's model
  * list are fetched again.
  */
-export function useAcpLogin(providerKey: string | null | undefined) {
+export function useAcpLogins(logins: readonly AcpLogin[]) {
   const active = useActiveBackend();
   const queryClient = useQueryClient();
-  const provider = supportsAcpLogin(providerKey) ? providerKey : null;
-  const available = active.backend.kind === "local" && provider !== null;
-  const [error, setError] = useState<string | null>(null);
+  const available = active.backend.kind === "local" && logins.length > 0;
+  const [errors, setErrors] = useState<Partial<Record<AcpLogin, string>>>({});
   const [busy, setBusy] = useState(false);
 
-  const query = useQuery<AcpLoginState, Error>({
-    queryKey: ["acp-login", active.backend.id, provider],
-    queryFn: () =>
-      provider
-        ? AcpLoginService.read(provider)
-        : Promise.resolve<AcpLoginState>({ state: "idle" }),
-    enabled: available,
-    refetchInterval: (q) => {
-      const state = q.state.data?.state;
-      return state === "starting" || state === "waiting" ? POLL_MS : false;
-    },
-    refetchOnWindowFocus: false,
-    retry: false,
+  const queries = useQueries({
+    queries: logins.map((login) => ({
+      queryKey: ["acp-login", active.backend.id, login],
+      queryFn: () => AcpLoginService.read(login),
+      enabled: available,
+      refetchInterval: (q: { state: { data?: AcpLoginState } }) => {
+        const state = q.state.data?.state;
+        return state === "starting" || state === "waiting" ? POLL_MS : false;
+      },
+      refetchOnWindowFocus: false,
+      retry: false,
+    })),
   });
 
-  const state: AcpLoginState = query.data ?? { state: "idle" };
+  const states: AcpLoginState[] = queries.map(
+    (q) => q.data ?? { state: "idle" },
+  );
+  const anyDone = states.some((s) => s.state === "done");
 
   useEffect(() => {
-    if (state.state !== "done") return;
+    if (!anyDone) return;
     queryClient.invalidateQueries({ queryKey: ["acp-auth-status"] });
     queryClient.invalidateQueries({
       queryKey: ACP_MODEL_DISCOVERY_QUERY_KEYS.all,
     });
-  }, [state.state, queryClient]);
+  }, [anyDone, queryClient]);
 
-  const run = async (action: (p: AcpLoginProvider) => Promise<void>) => {
-    if (!provider) return;
+  const run = async (
+    index: number,
+    action: (login: AcpLogin) => Promise<void>,
+  ) => {
+    const login = logins[index];
     setBusy(true);
-    setError(null);
+    setErrors((current) => ({ ...current, [login]: undefined }));
     try {
-      await action(provider);
-      await query.refetch();
+      await action(login);
+      await queries[index].refetch();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      setErrors((current) => ({ ...current, [login]: message }));
     } finally {
       setBusy(false);
     }
   };
 
-  return {
-    available,
-    state,
+  const controls: AcpLoginControl[] = logins.map((login, index) => ({
+    login,
+    state: states[index],
     busy,
-    error,
-    start: () => run((p) => AcpLoginService.start(p)),
-    submitCode: (code: string) => run(() => AcpLoginService.submitCode(code)),
-    cancel: () => run((p) => AcpLoginService.cancel(p)),
-  };
+    error: errors[login] ?? null,
+    start: () => run(index, (l) => AcpLoginService.start(l)),
+    submitCode: (code: string) =>
+      run(index, () => AcpLoginService.submitCode(code)),
+    cancel: () => run(index, (l) => AcpLoginService.cancel(l)),
+  }));
+
+  return { available, logins: controls };
 }

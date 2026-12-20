@@ -14,7 +14,12 @@ const login = vi.hoisted(() => ({
   submitCode: vi.fn(),
   cancel: vi.fn(),
 }));
-vi.mock("#/hooks/use-acp-login", () => ({ useAcpLogin: () => login }));
+vi.mock("#/hooks/use-acp-login", () => ({
+  useAcpLogins: (logins: string[]) => ({
+    available: login.available,
+    logins: logins.map((id) => ({ ...login, login: id })),
+  }),
+}));
 
 function renderSignIn(providerKey: string, authStatus = "unauthenticated") {
   return renderWithProviders(
@@ -94,5 +99,22 @@ describe("AcpSubscriptionSignIn", () => {
 
     login.available = false;
     expect(renderSignIn("codex").container).toBeEmptyDOMElement();
+  });
+
+  it("offers OpenCode its ChatGPT, GitHub Copilot and SuperGrok sign-ins, also once signed in", async () => {
+    renderSignIn("opencode", "authenticated");
+    expect(
+      screen.getByTestId("t-sign-in-opencode-chatgpt-start"),
+    ).toHaveTextContent("SETTINGS$ACP_LOGIN_CHATGPT_BUTTON");
+    expect(
+      screen.getByTestId("t-sign-in-opencode-copilot-start"),
+    ).toHaveTextContent("SETTINGS$ACP_LOGIN_COPILOT_BUTTON");
+    expect(
+      screen.getByTestId("t-sign-in-opencode-supergrok-start"),
+    ).toHaveTextContent("SETTINGS$ACP_LOGIN_SUPERGROK_BUTTON");
+    await userEvent.click(
+      screen.getByTestId("t-sign-in-opencode-copilot-start"),
+    );
+    expect(login.start).toHaveBeenCalledOnce();
   });
 });

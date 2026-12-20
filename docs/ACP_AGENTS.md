@@ -151,11 +151,13 @@ First-time users get a four-step onboarding modal. To onboard an ACP agent:
 
 ### Signing in from Canvas
 
-On a local backend, the credentials step and Settings → Agent offer **Sign in
-with ChatGPT** for Codex and **Sign in with Google** for Gemini CLI, for an
-agent-server host where you can't open a terminal (for example one running in a
-remote job). Canvas runs the provider's own sign-in on that host in a tmux
-session (`tmux -L acp-login`), so tmux must be installed there:
+On a local backend, the credentials step and the agent profile editor
+(**Agents**) offer **Sign in with ChatGPT** for Codex, **Sign in with Google**
+for Gemini CLI, and **Sign in with ChatGPT**, **Sign in with GitHub Copilot**
+and **Sign in with SuperGrok** for OpenCode, for an agent-server host where you
+can't open a terminal (for example one running in a remote job). Canvas runs
+the provider's own sign-in on that host in a tmux session
+(`tmux -L acp-login`), so tmux must be installed there:
 
 - **Codex** — `codex login --device-auth` (the `@openai/codex` CLI) shows a link
   and a one-time code; once you approve it, the login lands in
@@ -165,6 +167,17 @@ session (`tmux -L acp-login`), so tmux must be installed there:
   with `GEMINI_CLI_HOME` set to a scratch folder, so `~/.gemini` changes only
   when the sign-in succeeds: then `oauth_creds.json` is copied in and Google
   sign-in becomes the selected auth type.
+- **OpenCode** — the OpenCode the agent launches runs `opencode auth login`
+  with the provider and method given, so it asks nothing and shows a link and a
+  one-time code:
+  - ChatGPT: `-p openai -m "ChatGPT Pro/Plus (headless)"`
+  - GitHub Copilot (GitHub.com): `-p github-copilot`
+  - SuperGrok: `-p xai -m "SuperGrok Subscription"`
+
+  The login lands in `~/.local/share/opencode/auth.json`. OpenCode reads
+  `OPENCODE_AUTH_CONTENT` instead of that file when the secret is set, so leave
+  it blank to use the sign-in. All three buttons stay available, so you can add
+  another subscription later.
 
 The sign-in keeps running if you reload the page; Settings picks it up again.
 
